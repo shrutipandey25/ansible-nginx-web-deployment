@@ -1,0 +1,86 @@
+---
+- name: Deploy XYZ Blogging Application
+  hosts: webservers
+  become: true
+
+  vars:
+    app_name: xyzblog
+    app_directory: /var/www/xyzblog
+    http_port: 9090
+    server_name: "_"
+
+  tasks:
+
+    - name: Update Ubuntu package cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+
+    - name: Create application directory
+      ansible.builtin.file:
+        path: "{{ app_directory }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: '0755'
+
+    - name: Copy website files
+      ansible.builtin.copy:
+        src: website/
+        dest: "{{ app_directory }}/"
+        owner: www-data
+        group: www-data
+        mode: '0644'
+        directory_mode: '0755'
+
+    - name: Deploy Nginx configuration
+      ansible.builtin.template:
+        src: templates/nginx.conf.j2
+        dest: "/etc/nginx/sites-available/{{ app_name }}"
+        mode: '0644'
+      notify: Reload Nginx
+
+    - name: Enable Nginx website
+      ansible.builtin.file:
+        src: "/etc/nginx/sites-available/{{ app_name }}"
+        dest: "/etc/nginx/sites-enabled/{{ app_name }}"
+        state: link
+      notify: Reload Nginx
+
+    - name: Validate Nginx configuration
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Start and enable Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    - name: Apply pending configuration changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Verify deployed website
+      ansible.builtin.uri:
+        url: "http://localhost:{{ http_port }}"
+        status_code: 200
+        return_content: true
+      register: website_result
+
+    - name: Verify application content
+      ansible.builtin.assert:
+        that:
+          - "'XYZ Tech Blog' in website_result.content"
+        success_msg: "XYZ Tech Blog deployed successfully"
+
+  handlers:
+
+    - name: Reload Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
